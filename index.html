@@ -845,6 +845,7 @@
             cursor: pointer;
             user-select: none;
             -webkit-tap-highlight-color: transparent;
+            contain: layout style paint;
         }
         .tp-aura {
             position: absolute;
@@ -887,16 +888,16 @@
             width: 268px;
             height: 268px;
             overflow: visible;
-            filter: drop-shadow(0 20px 38px rgba(0, 0, 0, 0.55));
-            transition: transform 0.16s ease-out;
+            will-change: transform;
         }
         #tp-body-group {
             transform-origin: 150px 255px;
+            will-change: transform;
             animation: tpBreathe 3.4s ease-in-out infinite;
         }
         #tp-head-group {
             transform-origin: 150px 168px;
-            transition: transform 0.18s ease-out;
+            will-change: transform;
         }
         #tp-scarf-tail {
             transform-origin: 126px 190px;
@@ -956,31 +957,28 @@
             box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
         }
 
-        /* Seamless Frosted Vertical Microphone Level Bar beside the Panda */
+        /* Seamless Frosted Vertical Microphone Level Bar beside the Panda (GPU-lightweight) */
         .tp-mic-meter {
             position: relative;
             width: 36px;
             padding: 10px 7px 9px;
             border-radius: 9999px;
-            background: linear-gradient(180deg, rgba(12, 22, 46, 0.62) 0%, rgba(5, 11, 26, 0.72) 100%);
-            border: 1px solid rgba(230, 241, 255, 0.12);
-            box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.42), 0 8px 24px rgba(0, 0, 0, 0.25);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
+            background: linear-gradient(180deg, rgba(12, 22, 46, 0.78) 0%, rgba(5, 11, 26, 0.88) 100%);
+            border: 1px solid rgba(230, 241, 255, 0.14);
+            box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.42);
             display: flex;
             flex-direction: column;
             align-items: center;
             gap: 8px;
             flex-shrink: 0;
-            transition: border-color 0.35s ease, box-shadow 0.35s ease;
+            contain: layout style paint;
+            transition: border-color 0.25s ease;
         }
         .tp-mic-meter.is-listening {
-            border-color: rgba(52, 211, 153, 0.45);
-            box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.45), 0 0 22px rgba(52, 211, 153, 0.18);
+            border-color: rgba(52, 211, 153, 0.52);
         }
         .tp-mic-meter.is-speaking {
-            border-color: rgba(243, 200, 104, 0.42);
-            box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.45), 0 0 22px rgba(243, 200, 104, 0.16);
+            border-color: rgba(243, 200, 104, 0.48);
         }
         .tp-mic-dot {
             width: 6px;
@@ -1013,16 +1011,17 @@
             width: 14px;
             height: 7px;
             border-radius: 9999px;
-            background: rgba(230, 241, 255, 0.08);
-            transition: background-color 0.08s ease, box-shadow 0.08s ease, opacity 0.12s ease;
+            background: rgba(230, 241, 255, 0.1);
+            opacity: 0.75;
+            will-change: opacity;
         }
         .tp-seg.on-listen {
             background: var(--seg-color, #34d399);
-            box-shadow: 0 0 8px var(--seg-glow, rgba(52, 211, 153, 0.55));
+            opacity: 1;
         }
         .tp-seg.on-speak {
             background: var(--seg-speak, #f3c868);
-            box-shadow: 0 0 8px rgba(243, 200, 104, 0.5);
+            opacity: 1;
         }
         .tp-mic-glyph {
             width: 13px;
@@ -1577,7 +1576,7 @@
                                     <span id="tp-status-dot" class="w-1.5 h-1.5 rounded-full bg-gold"></span>
                                     <span id="tp-status-text">Ready to wish you</span>
                                 </span>
-                                <span id="tp-rec-timer" class="text-[11px] font-medium text-aurora hidden tabular-nums">0.0s / 6.0s</span>
+                                <span id="tp-rec-timer" class="text-[11px] font-medium text-aurora hidden tabular-nums">0.0s / 8.0s</span>
                             </div>
 
                             <p id="tp-speech-text" class="font-editorial italic text-xl sm:text-2xl leading-relaxed text-white">
@@ -1952,7 +1951,7 @@
 
     <script>
         const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
         /* =========================================================
          * 1. SKY CANVAS: Twinkling Stars, Shooting Stars,
@@ -1977,6 +1976,22 @@
         let windTime = 0;
         let pointerNormX = 0;
         let pointerNormY = 0;
+
+        // Pre-render soft bokeh snowflake sprite once offscreen (avoids per-frame gradient allocations)
+        const bokehCanvas = document.createElement('canvas');
+        bokehCanvas.width = 32;
+        bokehCanvas.height = 32;
+        (function buildBokehSprite() {
+            const c = bokehCanvas.getContext('2d');
+            const g = c.createRadialGradient(16, 16, 0, 16, 16, 16);
+            g.addColorStop(0, 'rgba(244, 249, 255, 1)');
+            g.addColorStop(0.5, 'rgba(220, 236, 255, 0.45)');
+            g.addColorStop(1, 'rgba(220, 236, 255, 0)');
+            c.fillStyle = g;
+            c.beginPath();
+            c.arc(16, 16, 16, 0, Math.PI * 2);
+            c.fill();
+        })();
 
         // Pre-render a crisp delicate 6-point snowflake offscreen sprite for smooth 60fps
         const crystalCanvas = document.createElement('canvas');
@@ -2384,15 +2399,11 @@
                     fx.drawImage(crystalCanvas, -s / 2, -s / 2, s, s);
                     fx.restore();
                 } else if (f.layer === 2) {
-                    // Soft dreamy bokeh snowflake
-                    const g = fx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r);
-                    g.addColorStop(0, `rgba(244, 249, 255, ${f.opacity})`);
-                    g.addColorStop(0.55, `rgba(220, 236, 255, ${f.opacity * 0.45})`);
-                    g.addColorStop(1, 'rgba(220, 236, 255, 0)');
-                    fx.fillStyle = g;
-                    fx.beginPath();
-                    fx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-                    fx.fill();
+                    // Pre-rendered dreamy bokeh snowflake (fast blit)
+                    fx.globalAlpha = f.opacity;
+                    const s = f.r * 2;
+                    fx.drawImage(bokehCanvas, f.x - f.r, f.y - f.r, s, s);
+                    fx.globalAlpha = 1;
                 } else {
                     fx.fillStyle = `rgba(238, 246, 255, ${f.opacity})`;
                     fx.beginPath();
@@ -2444,28 +2455,40 @@
          * ========================================================= */
         const sparklerCanvas = document.getElementById('sparkler-canvas');
         const spCtx = sparklerCanvas.getContext('2d');
+        const heroFrameEl = document.getElementById('hero-frame');
         let heroSparks = [];
+        let sparklerW = 0;
+        let sparklerH = 0;
+        let heroInView = true;
+
+        if ('IntersectionObserver' in window && heroFrameEl) {
+            new IntersectionObserver((entries) => {
+                heroInView = entries[0].isIntersecting;
+            }, { threshold: 0.01 }).observe(heroFrameEl);
+        }
 
         function resizeSparklerCanvas() {
             const rect = sparklerCanvas.getBoundingClientRect();
             if (!rect.width || !rect.height) return;
-            sparklerCanvas.width = Math.floor(rect.width * dpr);
-            sparklerCanvas.height = Math.floor(rect.height * dpr);
+            sparklerW = rect.width;
+            sparklerH = rect.height;
+            sparklerCanvas.width = Math.floor(sparklerW * dpr);
+            sparklerCanvas.height = Math.floor(sparklerH * dpr);
             spCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
         }
 
         function animateHeroSparkler() {
-            const rect = sparklerCanvas.getBoundingClientRect();
-            const w = rect.width;
-            const h = rect.height;
-            if (w > 0 && h > 0) {
+            // Skip work completely when scrolled past the hero!
+            if (heroInView && !document.hidden && sparklerW > 0 && sparklerH > 0) {
+                const w = sparklerW;
+                const h = sparklerH;
                 spCtx.clearRect(0, 0, w, h);
 
                 // Exact sparkler origin matching hero-panda.jpg
                 const ox = w * 0.442;
                 const oy = h * 0.418;
 
-                if (!prefersReducedMotion && !document.hidden) {
+                if (!prefersReducedMotion) {
                     const spawnCount = Math.random() > 0.35 ? 3 : 2;
                     for (let i = 0; i < spawnCount; i++) {
                         const ang = Math.random() * Math.PI * 2;
@@ -3417,16 +3440,29 @@
         const tpMicMeter = document.getElementById('tp-mic-meter');
         const tpSegs = Array.from(document.querySelectorAll('#tp-meter-segs .tp-seg'));
 
+        let tpLastMeterMode = 'idle';
+        let tpLastLitCount = -1;
+        let tpLastMouthState = -1;
+
         function tpSetMeterLevel(level, mode = 'idle') {
             if (!tpMicMeter || !tpSegs.length) return;
-            tpMicMeter.classList.toggle('is-listening', mode === 'listen');
-            tpMicMeter.classList.toggle('is-speaking', mode === 'speak');
             const clamped = Math.max(0, Math.min(1, level));
             const litCount = mode === 'idle' ? 0 : Math.round(clamped * tpSegs.length);
-            tpSegs.forEach((seg, idx) => {
-                seg.classList.toggle('on-listen', mode === 'listen' && idx < litCount);
-                seg.classList.toggle('on-speak', mode === 'speak' && idx < litCount);
-            });
+            if (mode === tpLastMeterMode && litCount === tpLastLitCount) return;
+
+            if (mode !== tpLastMeterMode) {
+                tpMicMeter.classList.toggle('is-listening', mode === 'listen');
+                tpMicMeter.classList.toggle('is-speaking', mode === 'speak');
+                tpLastMeterMode = mode;
+            }
+            tpLastLitCount = litCount;
+
+            for (let idx = 0; idx < tpSegs.length; idx++) {
+                const seg = tpSegs[idx];
+                const isOn = idx < litCount;
+                seg.classList.toggle('on-listen', mode === 'listen' && isOn);
+                seg.classList.toggle('on-speak', mode === 'speak' && isOn);
+            }
         }
         const tpGreetBtn = document.getElementById('tp-greet-btn');
         const tpTalkBtn = document.getElementById('tp-talk-btn');
@@ -3459,14 +3495,17 @@
 
         function tpSetMouthOpen(amount) {
             const clamped = Math.max(0, Math.min(1, amount));
-            if (clamped < 0.08) {
+            const bucket = clamped < 0.08 ? 0 : Math.round(clamped * 20) / 20;
+            if (bucket === tpLastMouthState) return;
+            tpLastMouthState = bucket;
+            if (bucket === 0) {
                 tpMouthOpen.setAttribute('opacity', '0');
                 tpSmile.setAttribute('opacity', '1');
             } else {
                 tpSmile.setAttribute('opacity', '0');
                 tpMouthOpen.setAttribute('opacity', '1');
-                const sy = 0.25 + clamped * 0.95;
-                tpMouthOpen.setAttribute('transform', `translate(150, 158) scale(${(0.9 + clamped * 0.22).toFixed(2)}, ${sy.toFixed(2)})`);
+                const sy = 0.25 + bucket * 0.95;
+                tpMouthOpen.setAttribute('transform', `translate(150, 158) scale(${(0.9 + bucket * 0.22).toFixed(2)}, ${sy.toFixed(2)})`);
             }
         }
 
@@ -3479,9 +3518,14 @@
             if (!bgMusic || !audioEnabled) return;
             if (shouldDuck) {
                 tpWasMusicPlaying = !bgMusic.paused;
-                if (tpWasMusicPlaying) fadeMusicTo(0.11, 350);
+                if (tpWasMusicPlaying) fadeMusicTo(0.0, 220, () => {
+                    if (tpIsRecording || tpSpeakSource || tpStage.classList.contains('is-speaking')) {
+                        try { bgMusic.pause(); } catch {}
+                    }
+                });
             } else if (tpWasMusicPlaying) {
-                fadeMusicTo(TARGET_MUSIC_VOLUME, 700);
+                bgMusic.play().catch(() => {});
+                fadeMusicTo(TARGET_MUSIC_VOLUME, 650);
             }
         }
 
@@ -3615,28 +3659,45 @@
             if (!ac || !buffer) return;
             tpStopSpeaking();
 
+            // Auto-normalize quiet mic recordings so Panda always repeats loud & clear!
+            let peak = 0;
+            for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+                const cd = buffer.getChannelData(ch);
+                for (let i = 0; i < cd.length; i += 4) {
+                    const a = Math.abs(cd[i]);
+                    if (a > peak) peak = a;
+                }
+            }
+            const autoGain = peak > 0.008 ? Math.min(4.2, 0.85 / peak) : 1.5;
+
             const src = ac.createBufferSource();
             src.buffer = buffer;
             src.playbackRate.value = tpPitchRate;
 
+            const boost = ac.createGain();
+            boost.gain.value = autoGain;
+
+            const compressor = ac.createDynamicsCompressor();
+            compressor.threshold.value = -12;
+            compressor.knee.value = 18;
+            compressor.ratio.value = 6;
+            compressor.attack.value = 0.004;
+            compressor.release.value = 0.14;
+
             const analyser = ac.createAnalyser();
-            analyser.fftSize = 256;
+            analyser.fftSize = 512;
             const data = new Uint8Array(analyser.frequencyBinCount);
 
-            const gain = ac.createGain();
-            gain.gain.value = 1.15;
-
-            src.connect(analyser);
-            analyser.connect(gain);
-            gain.connect(ac.destination);
+            src.connect(boost);
+            boost.connect(compressor);
+            compressor.connect(analyser);
+            analyser.connect(ac.destination);
             tpSpeakSource = src;
 
             tpStage.classList.add('is-speaking');
             tpSetEyes(true);
             tpSetStatus('Repeating your voice! ✦', '#f3c868');
-            tpSpeechText.textContent = tpLastTranscript
-                ? `“${tpLastTranscript}”`
-                : '“Heehee! Here’s what you just said, Panda!”';
+            tpSpeechText.textContent = '“Heehee! Here’s what you just said, Panda!”';
             tpDuckMusic(true);
 
             function driveLipSync() {
@@ -3648,7 +3709,7 @@
                     sum += v * v;
                 }
                 const rms = Math.sqrt(sum / data.length);
-                const amt = Math.min(1, rms * 6.5);
+                const amt = Math.min(1, Math.pow(rms * 8.5, 0.72));
                 tpSetMouthOpen(amt);
                 tpSetMeterLevel(Math.max(0.08, amt), 'speak');
                 const bounce = -amt * 7;
@@ -3694,6 +3755,7 @@
             tpSetMeterLevel(0, 'idle');
         }
 
+        let tpMicSourceNode = null;
         async function tpStartRecording() {
             if (tpIsRecording) {
                 tpFinishRecording();
@@ -3707,81 +3769,89 @@
                 return;
             }
 
+            // Pause music before opening mic so browser echo cancellation doesn't eat your voice!
+            tpDuckMusic(true);
+
             try {
-                tpStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                tpStream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true,
+                        channelCount: 1
+                    }
+                });
             } catch (err) {
+                tpDuckMusic(false);
                 tpSpeechText.textContent = '“I need mic permission to hear you! Or type a note below and I’ll say it!”';
                 showToast('Allow mic permission or type below for Panda to speak');
                 return;
             }
 
-            tpDuckMusic(true);
             tpChunks = [];
             tpLastTranscript = '';
             tpIsRecording = true;
             tpRecStart = performance.now();
 
-            // Optional browser speech-to-text caption bonus
-            const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-            if (SR) {
-                try {
-                    tpRecognition = new SR();
-                    tpRecognition.lang = 'en-US';
-                    tpRecognition.interimResults = true;
-                    tpRecognition.onresult = (ev) => {
-                        let txt = '';
-                        for (let i = 0; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
-                        tpLastTranscript = txt.trim();
-                        if (tpLastTranscript) tpSpeechText.textContent = `Listening: “${tpLastTranscript}…”`;
-                    };
-                    tpRecognition.start();
-                } catch {}
-            }
-
             tpStage.classList.add('is-listening');
             tpSetEyes(false);
-            tpSetStatus('Listening to Panda…', '#34d399');
-            tpSpeechText.textContent = '“Go ahead, I’m listening with both fluffy ears!”';
+            tpSetStatus('Listening to you…', '#34d399');
+            tpSpeechText.textContent = '“Go ahead, speak clearly — watch the mic bar climb beside me!”';
             tpTalkIcon.textContent = '⏹';
             tpTalkLabel.textContent = 'Stop & Repeat';
             tpRecTimer.classList.remove('hidden');
             tpMeterWrap.classList.remove('hidden');
-            tpSetMeterLevel(0.14, 'listen');
+            tpSetMeterLevel(0.12, 'listen');
 
-            // Live mic level meter
+            // Live mic level meter (boosted sensitivity curve for normal laptop/phone mics)
             const ac = tpEnsureAudioCtx();
             let micAnalyser = null;
             let micData = null;
             if (ac) {
-                const srcNode = ac.createMediaStreamSource(tpStream);
+                if (tpMicSourceNode) {
+                    try { tpMicSourceNode.disconnect(); } catch {}
+                }
+                tpMicSourceNode = ac.createMediaStreamSource(tpStream);
                 micAnalyser = ac.createAnalyser();
-                micAnalyser.fftSize = 256;
+                micAnalyser.fftSize = 512;
+                micAnalyser.smoothingTimeConstant = 0.55;
                 micData = new Uint8Array(micAnalyser.frequencyBinCount);
-                srcNode.connect(micAnalyser);
+                tpMicSourceNode.connect(micAnalyser);
             }
 
-            function tickMicMeter() {
+            let lastMicFrame = 0;
+            function tickMicMeter(now) {
                 if (!tpIsRecording) return;
-                if (micAnalyser && micData) {
+                if (now - lastMicFrame > 32 && micAnalyser && micData) {
+                    lastMicFrame = now;
                     micAnalyser.getByteTimeDomainData(micData);
                     let sum = 0;
                     for (let i = 0; i < micData.length; i++) {
                         const v = (micData[i] - 128) / 128;
                         sum += v * v;
                     }
-                    const pct = Math.min(100, Math.max(8, Math.sqrt(sum / micData.length) * 420));
-                    tpMeterBar.style.width = pct.toFixed(0) + '%';
-                    tpSetMeterLevel(pct / 100, 'listen');
+                    const rms = Math.sqrt(sum / micData.length);
+                    // Responsive curve: quiet speech fills 4-6 bars, normal speech fills 8-12 bars
+                    const lvl = Math.min(1, Math.max(0.06, Math.pow(rms * 10.5, 0.72)));
+                    tpMeterBar.style.transform = `scaleX(${lvl.toFixed(2)})`;
+                    tpMeterBar.style.transformOrigin = 'left center';
+                    tpSetMeterLevel(lvl, 'listen');
                 }
                 tpAnimFrame = requestAnimationFrame(tickMicMeter);
             }
-            tickMicMeter();
+            tpAnimFrame = requestAnimationFrame(tickMicMeter);
 
-            tpMediaRecorder = new MediaRecorder(tpStream);
+            const preferredMime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg']
+                .find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m));
+            tpMediaRecorder = preferredMime ? new MediaRecorder(tpStream, { mimeType: preferredMime }) : new MediaRecorder(tpStream);
             tpMediaRecorder.ondataavailable = (e) => {
                 if (e.data && e.data.size > 0) tpChunks.push(e.data);
             };
             tpMediaRecorder.onstop = async () => {
+                if (tpMicSourceNode) {
+                    try { tpMicSourceNode.disconnect(); } catch {}
+                    tpMicSourceNode = null;
+                }
                 if (tpStream) {
                     tpStream.getTracks().forEach((t) => t.stop());
                     tpStream = null;
@@ -3802,17 +3872,18 @@
                 } catch (err) {
                     console.error('Could not decode recorded audio:', err);
                     tpSetStatus('Try again!', '#fb7185');
-                    tpSpeechText.textContent = '“Hmm, that was too quiet — tap Talk to Panda and try once more!”';
+                    tpSpeechText.textContent = '“Hmm, I couldn’t hear that clearly — tap Talk to Panda and try once more!”';
                     tpDuckMusic(false);
                 }
             };
 
-            tpMediaRecorder.start();
+            // Slice every 100ms so no starting/ending syllables are lost!
+            tpMediaRecorder.start(100);
 
             tpRecInterval = setInterval(() => {
                 const elapsed = (performance.now() - tpRecStart) / 1000;
-                tpRecTimer.textContent = `${Math.min(6, elapsed).toFixed(1)}s / 6.0s`;
-                if (elapsed >= 6.0) tpFinishRecording();
+                tpRecTimer.textContent = `${Math.min(8, elapsed).toFixed(1)}s / 8.0s`;
+                if (elapsed >= 8.0) tpFinishRecording();
             }, 100);
         }
 
